@@ -1,6 +1,6 @@
 // Offline-Modus: alle App-Dateien werden auf dem Gerät zwischengespeichert.
 // Bei jeder neuen App-Version VERSION erhöhen, dann holt sich das Gerät die neuen Dateien.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'chornoten-' + VERSION;
 const ASSETS = [
   './',

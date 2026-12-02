@@ -4,7 +4,7 @@ import { openPdf, closePdf, renderPage, canvasToBlob, releaseCanvas } from './pd
 import { analyzeCanvas, lineOffset, ANALYSIS_VERSION, ANALYSIS_WIDTH, KNOT } from './analyze.js';
 import { VOICES, voiceById, voiceName, buildSystems, choirIndices, refineChoir, resolveVoice, staffRegion } from './voices.js';
 
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5];
 
@@ -389,11 +389,32 @@ async function importFiles(fileList) {
 
 /* ============================== Notenansicht ============================== */
 
+// Bildschirm anlassen, solange ein Stück offen ist (sonst wird das Tablet in der Probe dunkel)
+let wakeLock = null;
+async function keepScreenOn(on) {
+  try {
+    if (on) {
+      if (wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (wakeLock) {
+      const wl = wakeLock;
+      wakeLock = null;
+      await wl.release();
+    }
+  } catch {
+    wakeLock = null; // z. B. Energiesparmodus: dann eben nicht
+  }
+}
+// Android/iPad geben die Sperre frei, wenn die App in den Hintergrund geht – beim Zurückkommen neu holen
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && V) keepScreenOn(true); });
+
 function closeViewer() {
   if (!V) return;
   const view = V;
   V = null;
   view.closed = true;
+  keepScreenOn(false);
   closePdf(view.pdf);
   setTimeout(() => view.urls.forEach((u) => URL.revokeObjectURL(u)), 1000);
 }
@@ -406,6 +427,7 @@ async function openViewer(id) {
   V = view;
   document.title = piece.title + ' – Chornoten';
   buildViewerChrome(view);
+  keepScreenOn(true);
   view.stage.append(el('div', { class: 'loading', text: 'Noten werden geladen …' }));
 
   const file = await db.getFile(id);
@@ -1271,7 +1293,7 @@ function showHelp() {
       <p>Oben auf <b>⋯</b> → <b>Stimme zuordnen</b> und die richtige Notenzeile antippen. Das gilt automatisch für alle Systeme mit gleich vielen Notenzeilen. Für Ausnahmen vorher <b>„Nur dieses eine System ändern“</b> ankreuzen.</p>
       <p>Sind Systeme falsch zusammengefasst, stelle bei <b>„Zeilen pro System“</b> die richtige Anzahl ein (z. B. 4 bei Sopran, Alt, Tenor, Bass untereinander).</p>
       <h3>Blättern</h3>
-      <p>Die Noten werden seitenweise angezeigt – ohne Scrollen. Auf breiten Bildschirmen stehen zwei Seiten nebeneinander.</p>
+      <p>Die Noten werden seitenweise angezeigt – ohne Scrollen. Auf breiten Bildschirmen stehen zwei Seiten nebeneinander. Solange ein Stück offen ist, bleibt der Bildschirm an.</p>
       <p><b>Tablet:</b> nach links wischen = weiter, nach rechts wischen = zurück.<br>
          <b>PC:</b> Pfeiltaste → = weiter, ← = zurück (auch ↓/↑, Bild auf/ab, Leertaste, Mausrad).<br>
          Außerdem gibt es die Knöpfe ◀ ▶ unten, und Bluetooth-Blätterpedale funktionieren auch.</p>
