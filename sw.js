@@ -1,7 +1,8 @@
 // Offline-Modus: alle App-Dateien werden auf dem Gerät zwischengespeichert.
 // Bei jeder neuen App-Version VERSION erhöhen, dann holt sich das Gerät die neuen Dateien.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'chornoten-' + VERSION;
+const INBOX = 'chornoten-inbox'; // hier landen PDFs, die über "Teilen" an die App geschickt werden
 const ASSETS = [
   './',
   './index.html',
@@ -48,15 +49,38 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('chornoten-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => /^chornoten-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
+// "Teilen → Chornoten" (z. B. aus WhatsApp oder OneDrive): Android schickt die Datei per POST an
+// ./share-target. Wir legen sie in den Eingangskorb und öffnen die App, die sie dann importiert.
+async function receiveShare(req) {
+  const back = (q) => Response.redirect(new URL('./?shared=' + q, self.location).href, 303);
+  try {
+    const form = await req.formData();
+    const files = form.getAll('pdf').filter((f) => f && typeof f === 'object' && 'size' in f && f.size > 0);
+    const inbox = await caches.open(INBOX);
+    const stamp = Date.now();
+    await Promise.all(files.map((f, i) => inbox.put(
+      new Request(new URL(`./__inbox/${stamp}-${i}`, self.location).href),
+      new Response(f, { headers: { 'Content-Type': f.type || 'application/pdf', 'X-Name': encodeURIComponent(f.name || 'Noten.pdf') } })
+    )));
+    return back(files.length);
+  } catch (err) {
+    return back('error');
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/share-target')) {
+    event.respondWith(receiveShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => {

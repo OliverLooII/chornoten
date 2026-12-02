@@ -4,7 +4,7 @@ import { openPdf, closePdf, renderPage, canvasToBlob, releaseCanvas } from './pd
 import { analyzeCanvas, lineOffset, ANALYSIS_VERSION, ANALYSIS_WIDTH, KNOT } from './analyze.js';
 import { VOICES, voiceById, voiceName, buildSystems, choirIndices, refineChoir, resolveVoice, staffRegion } from './voices.js';
 
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5];
 
@@ -129,6 +129,38 @@ window.addEventListener('keydown', onKey);
 window.addEventListener('resize', onResize);
 route();
 registerServiceWorker();
+receiveSharedFiles();
+
+// PDFs, die über "Teilen → Chornoten" (WhatsApp, OneDrive, Dateien …) kamen, liegen im Eingangskorb
+// des Service Workers. Beim Start abholen und wie über "Noten hinzufügen" importieren.
+async function receiveSharedFiles() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('shared')) return;
+  const flag = params.get('shared');
+  history.replaceState(null, '', location.pathname + location.hash); // ?shared aus der Adresse entfernen
+  await routing;
+  if (flag === 'error') { toast('Die geteilte Datei konnte nicht übernommen werden.', 5000); return; }
+  try {
+    const inbox = await caches.open('chornoten-inbox');
+    const files = [];
+    for (const req of await inbox.keys()) {
+      const res = await inbox.match(req);
+      if (res) {
+        const blob = await res.blob();
+        const name = decodeURIComponent(res.headers.get('X-Name') || 'Noten.pdf');
+        files.push(new File([blob], name, { type: blob.type || 'application/pdf' }));
+      }
+      await inbox.delete(req);
+    }
+    if (!files.length) { toast('Es wurde keine PDF-Datei geteilt.', 4000); return; }
+    if (V) location.hash = '#/';
+    await routing;
+    if (await importFiles(files)) await showLibrary();
+  } catch (err) {
+    console.error(err);
+    toast('Die geteilte Datei konnte nicht übernommen werden.', 5000);
+  }
+}
 
 function route() { routing = routing.then(doRoute, doRoute); return routing; }
 async function doRoute() {
@@ -1281,7 +1313,7 @@ function showHelp() {
     el('div', { html: `
       <h2>So funktioniert Chornoten</h2>
       <ol>
-        <li><b>Noten hinzufügen:</b> In der Übersicht auf <b>Noten hinzufügen</b> tippen und PDF-Dateien auswählen (z. B. aus OneDrive). Die App sucht dabei auf jeder Seite die Notenzeilen.</li>
+        <li><b>Noten hinzufügen:</b> In der Übersicht auf <b>Noten hinzufügen</b> tippen und PDF-Dateien auswählen (z. B. aus OneDrive). Oder in WhatsApp, OneDrive &amp; Co. ein PDF über <b>Teilen → Chornoten</b> schicken (Android). Die App sucht dabei auf jeder Seite die Notenzeilen.</li>
         <li><b>Stimme wählen:</b> Oben <b>S / A / T / B</b> antippen. Die Wahl gilt für alle Stücke.</li>
         <li><b>Ganze Seite:</b> Deine Notenzeile ist gelb markiert, die anderen Stimmen sind etwas blasser.</li>
         <li><b>Nur meine Stimme:</b> Zeigt nur deine Zeilen untereinander. Mit <b>−</b> und <b>+</b> (unten links) vergrößern – lange Zeilen werden dann an Taktstrichen geteilt.</li>
