@@ -4,7 +4,7 @@ import { openPdf, closePdf, renderPage, canvasToBlob, releaseCanvas } from './pd
 import { analyzeCanvas, lineOffset, ANALYSIS_VERSION, ANALYSIS_WIDTH, KNOT } from './analyze.js';
 import { VOICES, voiceById, voiceName, buildSystems, choirIndices, refineChoir, resolveVoice, staffRegion } from './voices.js';
 
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5];
 
@@ -181,7 +181,28 @@ function registerServiceWorker() {
     navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
     return;
   }
-  navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Offline-Modus nicht verfügbar:', err));
+  // Neue Version: Der Service Worker lädt sie im Hintergrund und übernimmt dann ("controllerchange").
+  // Beim ersten Einrichten gibt es noch keinen alten Stand – dann kein Hinweis.
+  let lastController = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (lastController) showUpdateBanner();
+    lastController = navigator.serviceWorker.controller;
+  });
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // auch nachschauen, wenn die App lange offen war und wieder in den Vordergrund kommt
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  }).catch((err) => console.warn('Offline-Modus nicht verfügbar:', err));
+}
+
+function showUpdateBanner() {
+  if ($('.update-banner')) return;
+  const bar = el('div', { class: 'update-banner', role: 'status' },
+    el('span', { class: 'update-text', text: 'Eine neue Version von Chornoten ist da.' }),
+    el('button', { class: 'btn primary', type: 'button', text: 'Jetzt aktualisieren', onclick: () => location.reload() }),
+    el('button', { class: 'icon-btn plain', type: 'button', title: 'Später', 'aria-label': 'Später', html: ICON.close, onclick: () => bar.remove() }));
+  document.body.append(bar);
 }
 
 /* ============================== Übersicht ============================== */

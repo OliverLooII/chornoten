@@ -1,6 +1,6 @@
 // Offline-Modus: alle App-Dateien werden auf dem Gerät zwischengespeichert.
 // Bei jeder neuen App-Version VERSION erhöhen, dann holt sich das Gerät die neuen Dateien.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = 'chornoten-' + VERSION;
 const INBOX = 'chornoten-inbox'; // hier landen PDFs, die über "Teilen" an die App geschickt werden
 const ASSETS = [
