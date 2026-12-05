@@ -1,8 +1,8 @@
 // Offline-Modus: alle App-Dateien werden auf dem Gerät zwischengespeichert.
 // Bei jeder neuen App-Version VERSION erhöhen, dann holt sich das Gerät die neuen Dateien.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = 'chornoten-' + VERSION;
-const INBOX = 'chornoten-inbox'; // hier landen PDFs, die über "Teilen" an die App geschickt werden
+const INBOX = 'chornoten-inbox'; // hier landen PDFs und Aufnahmen, die über "Teilen" an die App geschickt werden
 const ASSETS = [
   './',
   './index.html',
@@ -55,17 +55,18 @@ self.addEventListener('activate', (event) => {
 });
 
 // "Teilen → Chornoten" (z. B. aus WhatsApp oder OneDrive): Android schickt die Datei per POST an
-// ./share-target. Wir legen sie in den Eingangskorb und öffnen die App, die sie dann importiert.
+// ./share-target – PDFs im Feld "pdf", Aufnahmen (Sprachnachrichten) im Feld "audio".
+// Wir legen sie in den Eingangskorb und öffnen die App, die sie dann übernimmt.
 async function receiveShare(req) {
   const back = (q) => Response.redirect(new URL('./?shared=' + q, self.location).href, 303);
   try {
     const form = await req.formData();
-    const files = form.getAll('pdf').filter((f) => f && typeof f === 'object' && 'size' in f && f.size > 0);
+    const files = [...form.getAll('pdf'), ...form.getAll('audio')].filter((f) => f && typeof f === 'object' && 'size' in f && f.size > 0);
     const inbox = await caches.open(INBOX);
     const stamp = Date.now();
     await Promise.all(files.map((f, i) => inbox.put(
       new Request(new URL(`./__inbox/${stamp}-${i}`, self.location).href),
-      new Response(f, { headers: { 'Content-Type': f.type || 'application/pdf', 'X-Name': encodeURIComponent(f.name || 'Noten.pdf') } })
+      new Response(f, { headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Name': encodeURIComponent(f.name || '') } })
     )));
     return back(files.length);
   } catch (err) {

@@ -4,7 +4,7 @@ import { openPdf, closePdf, renderPage, canvasToBlob, releaseCanvas } from './pd
 import { analyzeCanvas, lineOffset, ANALYSIS_VERSION, ANALYSIS_WIDTH, KNOT } from './analyze.js';
 import { VOICES, voiceById, voiceName, buildSystems, choirIndices, refineChoir, resolveVoice, staffRegion } from './voices.js';
 
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.6';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5];
 
@@ -43,6 +43,7 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   score: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 17.6a3 3 0 1 1-2-2.83V5.2L19 3v11.6a3 3 0 1 1-2-2.83V7.5L9 9z"/></svg>',
+  listen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-2.5a8 8 0 0 1 16 0V15"/><rect x="3" y="14" width="5" height="7" rx="2" fill="currentColor"/><rect x="16" y="14" width="5" height="7" rx="2" fill="currentColor"/></svg>',
 };
 
 const store = {
@@ -121,6 +122,7 @@ const app = document.getElementById('app');
 let deferredPrompt = null;
 let V = null; // aktuell geöffnetes Stück
 let routing = Promise.resolve();
+let openRecordingNext = null; // { pieceId, recId }: nach dem Zuordnen einer geteilten Aufnahme gleich abspielbereit öffnen
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; refreshInstallCard(); });
 window.addEventListener('appinstalled', () => { deferredPrompt = null; refreshInstallCard(); toast('Chornoten ist jetzt als App installiert.'); });
@@ -131,8 +133,9 @@ route();
 registerServiceWorker();
 receiveSharedFiles();
 
-// PDFs, die über "Teilen → Chornoten" (WhatsApp, OneDrive, Dateien …) kamen, liegen im Eingangskorb
-// des Service Workers. Beim Start abholen und wie über "Noten hinzufügen" importieren.
+// Dateien, die über "Teilen → Chornoten" (WhatsApp, OneDrive, Dateien …) kamen, liegen im Eingangskorb
+// des Service Workers. Beim Start abholen: PDFs wie über "Noten hinzufügen" importieren,
+// Aufnahmen (z. B. Sprachnachrichten der Chorleitung) einem Stück zuordnen.
 async function receiveSharedFiles() {
   const params = new URLSearchParams(location.search);
   if (!params.has('shared')) return;
@@ -142,20 +145,31 @@ async function receiveSharedFiles() {
   if (flag === 'error') { toast('Die geteilte Datei konnte nicht übernommen werden.', 5000); return; }
   try {
     const inbox = await caches.open('chornoten-inbox');
-    const files = [];
+    const pdfs = [], recordings = [];
+    let other = 0;
     for (const req of await inbox.keys()) {
       const res = await inbox.match(req);
       if (res) {
         const blob = await res.blob();
-        const name = decodeURIComponent(res.headers.get('X-Name') || 'Noten.pdf');
-        files.push(new File([blob], name, { type: blob.type || 'application/pdf' }));
+        const name = decodeURIComponent(res.headers.get('X-Name') || '');
+        const type = (res.headers.get('Content-Type') || blob.type || '').toLowerCase();
+        const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+        if (String.fromCharCode(...head) === '%PDF-' || type === 'application/pdf' || /\.pdf$/i.test(name)) {
+          pdfs.push(new File([blob], /\.pdf$/i.test(name) ? name : (name || 'Noten') + '.pdf', { type: 'application/pdf' }));
+        } else if (isAudio(type, name)) {
+          recordings.push(new File([blob], name || 'Aufnahme', { type: type || audioTypeOf(name) }));
+        } else other++;
       }
       await inbox.delete(req);
     }
-    if (!files.length) { toast('Es wurde keine PDF-Datei geteilt.', 4000); return; }
+    if (!pdfs.length && !recordings.length) {
+      toast(other ? 'Chornoten kann nur PDF-Noten und Aufnahmen übernehmen.' : 'Es wurde keine Datei geteilt.', 4000);
+      return;
+    }
     if (V) location.hash = '#/';
     await routing;
-    if (await importFiles(files)) await showLibrary();
+    if (pdfs.length && await importFiles(pdfs)) await showLibrary();
+    if (recordings.length) await assignSharedRecordings(recordings);
   } catch (err) {
     console.error(err);
     toast('Die geteilte Datei konnte nicht übernommen werden.', 5000);
@@ -269,6 +283,8 @@ async function showLibrary() {
 function pieceCard(p) {
   const found = p.analysis ? p.analysis.pages.reduce((a, pg) => a + pg.staves.length, 0) : null;
   const meta = [`${p.pageCount} ${p.pageCount === 1 ? 'Seite' : 'Seiten'}`];
+  const recs = p.recordings?.length || 0;
+  if (recs) meta.push(`${recs} ${recs === 1 ? 'Aufnahme' : 'Aufnahmen'}`);
   if (found === 0) meta.push('keine Notenzeilen erkannt');
   const more = el('button', { class: 'icon-btn plain', type: 'button', 'aria-label': `Mehr zu ${p.title}`, html: ICON.more });
   more.addEventListener('click', () => popover(more, [
@@ -293,8 +309,10 @@ async function renamePiece(p) {
 }
 
 async function deletePieceUI(p) {
-  if (!confirm(`„${p.title}“ von diesem Gerät löschen?\n\nDie Original-PDF-Datei (z. B. in OneDrive) bleibt erhalten.`)) return;
-  await db.deletePiece(p.id);
+  const recs = p.recordings?.length || 0;
+  const withRecs = recs ? `\n\nAuch ${recs === 1 ? 'die Aufnahme' : `die ${recs} Aufnahmen`} zu diesem Stück ${recs === 1 ? 'wird' : 'werden'} gelöscht.` : '';
+  if (!confirm(`„${p.title}“ von diesem Gerät löschen?${withRecs}\n\nDie Original-PDF-Datei (z. B. in OneDrive) bleibt erhalten.`)) return;
+  await db.deletePiece(p.id, (p.recordings || []).map((r) => r.id));
   store.del('pos.' + p.id);
   toast('Gelöscht.');
   showLibrary();
@@ -468,6 +486,8 @@ function closeViewer() {
   V = null;
   view.closed = true;
   keepScreenOn(false);
+  stopAudio(view);
+  clearPrint();
   closePdf(view.pdf);
   setTimeout(() => view.urls.forEach((u) => URL.revokeObjectURL(u)), 1000);
 }
@@ -501,6 +521,13 @@ async function openViewer(id) {
   computeStructure(view);
   const pos = store.get('pos.' + piece.id, null);
   relayout(view, pos && pos.page > 0 ? pos.page : 0); // dort weitermachen, wo zuletzt aufgehört
+  if (openRecordingNext && openRecordingNext.pieceId === piece.id) {
+    // gerade über "Teilen" zugeordnete Aufnahme: Abspiel-Leiste gleich öffnen
+    const recId = openRecordingNext.recId;
+    openRecordingNext = null;
+    openAudioBar(view, recId, false);
+    return;
+  }
   if (!piece.hintShown) {
     piece.hintShown = true;
     db.putPiece(piece).catch(console.error);
@@ -546,12 +573,16 @@ function buildViewerChrome(view) {
   const pageLabel = el('span', { class: 'page-label', 'aria-live': 'polite' });
   const prevBtn = el('button', { class: 'nav-btn', type: 'button', title: 'Zurückblättern (Pfeiltaste ←)', 'aria-label': 'Zurückblättern', html: ICON.left, onclick: () => turn(-1) });
   const nextBtn = el('button', { class: 'nav-btn', type: 'button', title: 'Weiterblättern (Pfeiltaste →)', 'aria-label': 'Weiterblättern', html: ICON.right, onclick: () => turn(1) });
+  // "Anhören" gibt es nur bei Stücken mit Aufnahme (z. B. Sprachnachricht der Chorleitung)
+  const listenBtn = el('button', { class: 'listen-btn', type: 'button', title: 'Aufnahme anhören', 'aria-label': 'Aufnahme anhören', onclick: () => toggleAudioBar(view) },
+    el('span', { class: 'ico', html: ICON.listen }), el('span', { class: 'lbl', text: 'Anhören' }));
   const navbar = el('div', { class: 'navbar' },
     el('div', { class: 'nav-side' }, zoom),
     el('div', { class: 'nav-mid' }, prevBtn, pageLabel, nextBtn),
-    el('div', { class: 'nav-side' }));
+    el('div', { class: 'nav-side' }, listenBtn));
   const root = el('div', { class: 'viewer' }, header, stage, navbar);
-  Object.assign(view, { root, stage, modeSeg, zoom, zoomLabel, pageLabel, prevBtn, nextBtn, frames: [], idx: 0, sheet: null, lastSize: '' });
+  Object.assign(view, { root, stage, navbar, listenBtn, modeSeg, zoom, zoomLabel, pageLabel, prevBtn, nextBtn, frames: [], idx: 0, sheet: null, lastSize: '' });
+  updateListenBtn(view);
   stage.addEventListener('click', onStageClick);
   attachGestures(view);
   app.replaceChildren(root);
@@ -840,13 +871,15 @@ function bandPath(an, st, r) {
   return 'M' + pts.map(([x, y]) => f1(x) + ' ' + f1(y)).join('L') + 'Z';
 }
 
-function drawOverlay(view, p, svg) {
+// print: für den Druck – nie im Zuordnen-Modus und ohne "andere Stimmen blasser" (auf Papier soll alles gut lesbar bleiben)
+function drawOverlay(view, p, svg, { print = false } = {}) {
   const an = view.piece.analysis.pages[p];
   const voice = voiceById(settings.voice);
+  const editing = view.editing && !print;
   let holes = '', hl = '', ed = '';
   view.systems[p].forEach((sys, si) => {
     const r = resolved(view, p, si);
-    if (view.editing) { ed += editShapes(an, p, si, sys, r, voice); return; }
+    if (editing) { ed += editShapes(an, p, si, sys, r, voice); return; }
     if (r.idx < 0) return;
     const i = sys[r.idx], st = an.staves[i], s = st.s;
     holes += bandPath(an, st, staffRegion(an, i, sys));
@@ -867,7 +900,7 @@ function drawOverlay(view, p, svg) {
       }
     }
   });
-  const dim = !view.editing && settings.dim && holes ? `<path class="dim" fill-rule="evenodd" d="M0 0H${an.w}V${an.h}H0Z${holes}"/>` : '';
+  const dim = !editing && !print && settings.dim && holes ? `<path class="dim" fill-rule="evenodd" d="M0 0H${an.w}V${an.h}H0Z${holes}"/>` : '';
   svg.innerHTML = dim + hl + ed;
 }
 
@@ -1216,6 +1249,9 @@ function onResize() {
 
 function viewerMenu(anchor) {
   popover(anchor, [
+    { label: 'Drucken …', action: printPiece },
+    { label: 'Aufnahme hinzufügen …', action: () => pickRecordingFiles(V) },
+    '-',
     { label: 'Stimme zuordnen …', action: () => setEditing(true) },
     { label: 'Andere Stimmen blasser zeigen', check: settings.dim, action: () => { setSetting('dim', !settings.dim); redrawOverlays(V); } },
     '-',
@@ -1322,6 +1358,274 @@ function resetVoice() {
   toast('Automatische Erkennung wiederhergestellt.');
 }
 
+/* ============================== Aufnahmen ============================== */
+// Z. B. Sprachnachrichten der Chorleitung, die eine Stimme eingesungen hat. Sie gehören zu einem Stück
+// (piece.recordings = [{ id, name, type, size, addedAt }]); die Tondaten liegen in db unter "audio:<id>".
+
+const AUDIO_EXT = /\.(opus|ogg|oga|m4a|mp3|aac|wav|amr|3gp|flac|webm)$/i;
+const AUDIO_ACCEPT = 'audio/*,.opus,.ogg,.oga,.m4a,.mp3,.aac,.wav,.amr';
+const isAudio = (type, name) => /^audio\//.test(type || '') || type === 'application/ogg' || AUDIO_EXT.test(name || '');
+
+function audioTypeOf(name) {
+  const ext = (name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
+  return { opus: 'audio/ogg', ogg: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4', mp3: 'audio/mpeg', aac: 'audio/aac', wav: 'audio/wav',
+    amr: 'audio/amr', '3gp': 'audio/3gpp', flac: 'audio/flac', webm: 'audio/webm' }[ext] || 'audio/ogg';
+}
+
+// WhatsApp nennt Sprachnachrichten z. B. "PTT-20261205-WA0003.opus" – daraus wird "Sprachnachricht vom 5.12.2026"
+function recordingName(file) {
+  const n = file.name || '';
+  const m = n.match(/^(?:PTT|AUD)-(\d{4})(\d{2})(\d{2})-WA\d+/i);
+  if (m) return `${/^PTT/i.test(n) ? 'Sprachnachricht' : 'Aufnahme'} vom ${Number(m[3])}.${Number(m[2])}.${m[1]}`;
+  const base = n.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  return base && base !== 'Aufnahme' ? base : `Aufnahme vom ${new Date().toLocaleDateString('de-DE')}`;
+}
+
+// Aufnahmen speichern; gibt die neuen IDs zurück
+async function addRecordings(piece, files) {
+  const ids = [];
+  for (const f of files) {
+    const rec = { id: newId(), name: recordingName(f), type: f.type || audioTypeOf(f.name || ''), size: f.size, addedAt: Date.now() };
+    const before = piece.recordings || [];
+    try {
+      const data = await f.arrayBuffer();
+      piece.recordings = [...before, rec];
+      await db.putRecording(piece, rec.id, data, rec.type);
+      ids.push(rec.id);
+    } catch (err) {
+      console.error(err);
+      piece.recordings = before;
+      alert(`„${rec.name}“ konnte nicht gespeichert werden: ${err.message || err}\n\nIst vielleicht der Speicher voll?`);
+    }
+  }
+  if (ids.length) navigator.storage?.persist?.().catch(() => {});
+  return ids;
+}
+
+// Über "Teilen" angekommene Aufnahmen: fragen, zu welchem Stück sie gehören, dann dort öffnen
+async function assignSharedRecordings(files) {
+  const pieces = await db.getAllPieces();
+  if (!pieces.length) {
+    toast('Füge zuerst die Noten des Stücks hinzu. Danach die Aufnahme noch einmal an Chornoten schicken.', 7000);
+    return;
+  }
+  pieces.sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base' }));
+  const what = files.length === 1 ? `„${recordingName(files[0])}“` : `Die ${files.length} Aufnahmen`;
+  const piece = await pickPiece(`${what} – zu welchem Stück ${files.length === 1 ? 'gehört sie' : 'gehören sie'}?`, pieces);
+  if (!piece) { toast('Die Aufnahme wurde nicht gespeichert.'); return; }
+  const target = V && V.piece.id === piece.id ? V.piece : piece; // offenes Stück: dessen Daten ergänzen
+  const ids = await addRecordings(target, files);
+  if (!ids.length) return;
+  toast(`${ids.length === 1 ? 'Aufnahme' : ids.length + ' Aufnahmen'} bei „${piece.title}“ gespeichert.`, 4000);
+  if (V && V.piece.id === piece.id) { updateListenBtn(V); openAudioBar(V, ids[0], false); return; }
+  openRecordingNext = { pieceId: piece.id, recId: ids[0] };
+  location.hash = '#/stueck/' + encodeURIComponent(piece.id);
+}
+
+// Auswahl-Dialog: Liste der Stücke (ab 9 Stücken mit Suche). Liefert das Stück oder null.
+function pickPiece(text, pieces) {
+  return new Promise((resolve) => {
+    const back = el('div', { class: 'modal-back' });
+    const done = (p) => { back.remove(); resolve(p); };
+    back.addEventListener('click', (e) => { if (e.target === back) done(null); });
+    const list = el('div', { class: 'pick-list' }, ...pieces.map((p) =>
+      el('button', { class: 'pick-item', type: 'button', 'data-title': p.title.toLowerCase(), onclick: () => done(p) },
+        el('span', { class: 'piece-icon', html: ICON.score }), el('span', { class: 'pick-title', text: p.title }))));
+    let search = null;
+    if (pieces.length > 8) {
+      search = el('input', { type: 'search', class: 'search', placeholder: 'Stück suchen …', 'aria-label': 'Stück suchen' });
+      search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        list.querySelectorAll('.pick-item').forEach((b) => { b.hidden = !!q && !b.dataset.title.includes(q); });
+      });
+    }
+    back.append(el('div', { class: 'modal pick', role: 'dialog', 'aria-label': 'Aufnahme zuordnen' },
+      el('h2', { text: 'Aufnahme zuordnen' }),
+      el('p', { text }),
+      search, list,
+      el('div', { class: 'modal-btns' }, el('button', { class: 'btn ghost', type: 'button', text: 'Abbrechen', onclick: () => done(null) }))));
+    document.body.append(back);
+  });
+}
+
+// "⋯ → Aufnahme hinzufügen": Audiodatei vom Gerät wählen (geht überall, auch auf iPad und PC)
+function pickRecordingFiles(view) {
+  if (!view || view.closed) return;
+  view.recInput?.remove();
+  const input = el('input', { type: 'file', accept: AUDIO_ACCEPT, multiple: true, class: 'hidden-input', 'aria-hidden': 'true', tabindex: '-1' });
+  input.addEventListener('change', async () => {
+    const files = [...input.files].filter((f) => isAudio(f.type, f.name));
+    input.remove();
+    if (!files.length) { toast('Bitte eine Aufnahme (Audiodatei) auswählen.'); return; }
+    const ids = await addRecordings(view.piece, files);
+    if (!ids.length || view.closed) return;
+    toast(ids.length === 1 ? 'Aufnahme hinzugefügt.' : `${ids.length} Aufnahmen hinzugefügt.`);
+    updateListenBtn(view);
+    openAudioBar(view, ids[0], false);
+  });
+  view.recInput = input;
+  view.root.append(input);
+  input.click();
+}
+
+function updateListenBtn(view) {
+  const n = view.piece.recordings?.length || 0;
+  view.listenBtn.hidden = !n;
+  view.listenBtn.querySelector('.lbl').textContent = n > 1 ? `Anhören (${n})` : 'Anhören';
+  view.listenBtn.setAttribute('aria-pressed', String(!!view.audioBar));
+}
+
+function toggleAudioBar(view) {
+  if (view.audioBar) closeAudioBar(view);
+  else openAudioBar(view, view.recId, true);
+}
+
+// Abspiel-Leiste über der Blätter-Leiste. Die Aufnahme läuft weiter, während man blättert.
+async function openAudioBar(view, recId = null, autoplay = false) {
+  const recs = view.piece.recordings || [];
+  if (!recs.length || view.closed) return;
+  const rec = recs.find((r) => r.id === recId) || recs[recs.length - 1]; // sonst die neueste
+  if (!view.audioBar) {
+    const audio = el('audio', { class: 'rec-audio', controls: true, preload: 'metadata' });
+    audio.addEventListener('error', () => {
+      if (audio.getAttribute('src')) toast('Diese Aufnahme kann das Gerät leider nicht abspielen.', 5000);
+    });
+    const sel = el('select', { class: 'rec-select', 'aria-label': 'Aufnahme wählen' });
+    sel.addEventListener('change', () => openAudioBar(view, sel.value, true));
+    const name = el('span', { class: 'rec-name' });
+    const more = el('button', { class: 'icon-btn plain', type: 'button', title: 'Aufnahme umbenennen oder löschen', 'aria-label': 'Aufnahme umbenennen oder löschen', html: ICON.more });
+    more.addEventListener('click', () => popover(more, [
+      { label: 'Umbenennen …', action: () => renameRecording(view) },
+      { label: 'Löschen …', danger: true, action: () => deleteRecordingUI(view) },
+    ]));
+    const close = el('button', { class: 'icon-btn plain', type: 'button', title: 'Schließen', 'aria-label': 'Abspiel-Leiste schließen', html: ICON.close, onclick: () => closeAudioBar(view) });
+    const bar = el('div', { class: 'audio-bar', role: 'region', 'aria-label': 'Aufnahme anhören' },
+      el('span', { class: 'rec-ico', html: ICON.listen }), el('div', { class: 'rec-pick' }, name, sel), audio, more, close);
+    view.root.insertBefore(bar, view.navbar);
+    Object.assign(view, { audioBar: bar, audio, recSelect: sel, recName: name, recId: null });
+    updateListenBtn(view);
+    relayout(view, currentPage()); // die Noten rücken etwas zusammen
+  }
+  view.recSelect.replaceChildren(...recs.map((r) => el('option', { value: r.id, text: r.name })));
+  view.recSelect.value = rec.id;
+  view.recSelect.hidden = recs.length < 2;
+  view.recName.textContent = rec.name;
+  view.recName.hidden = recs.length > 1;
+  if (view.recId !== rec.id) {
+    view.recId = rec.id;
+    const f = await db.getRecording(rec.id);
+    if (view.closed || !view.audio || view.recId !== rec.id) return;
+    if (!f) { toast('Die Aufnahme fehlt. Bitte löschen und neu hinzufügen.', 5000); return; }
+    if (view.audioUrl) URL.revokeObjectURL(view.audioUrl);
+    view.audioUrl = URL.createObjectURL(new Blob([f.data], { type: f.type || rec.type || 'audio/ogg' }));
+    view.audio.src = view.audioUrl;
+  }
+  if (autoplay) view.audio.play().catch(() => { /* Gerät erlaubt kein automatisches Abspielen: dann ▶ antippen */ });
+}
+
+function stopAudio(view) {
+  if (view.audio) { view.audio.pause(); view.audio.removeAttribute('src'); view.audio.load(); }
+  if (view.audioUrl) { URL.revokeObjectURL(view.audioUrl); view.audioUrl = null; }
+}
+
+function closeAudioBar(view) {
+  if (!view.audioBar) return;
+  stopAudio(view);
+  view.audioBar.remove();
+  Object.assign(view, { audioBar: null, audio: null, recSelect: null, recName: null });
+  updateListenBtn(view);
+  if (!view.closed) relayout(view, currentPage());
+}
+
+async function renameRecording(view) {
+  const rec = (view.piece.recordings || []).find((r) => r.id === view.recId);
+  if (!rec) return;
+  const name = prompt('Neuer Name für die Aufnahme:', rec.name);
+  if (name == null || !name.trim()) return;
+  rec.name = name.trim();
+  await db.putPiece(view.piece);
+  openAudioBar(view, rec.id, false);
+}
+
+async function deleteRecordingUI(view) {
+  const rec = (view.piece.recordings || []).find((r) => r.id === view.recId);
+  if (!rec || !confirm(`Aufnahme „${rec.name}“ löschen?`)) return;
+  view.piece.recordings = view.piece.recordings.filter((r) => r.id !== rec.id);
+  await db.deleteRecording(view.piece, rec.id);
+  toast('Aufnahme gelöscht.');
+  updateListenBtn(view);
+  if (view.piece.recordings.length) { view.recId = null; openAudioBar(view, null, false); } else closeAudioBar(view);
+}
+
+/* ============================== Drucken ============================== */
+// Alle Seiten mit markierter Stimme drucken (oder im Druckdialog als PDF speichern). Die Seiten kommen
+// als Bilder mit der Markierung darüber in einen eigenen Druckbereich; beim Drucken ist nur dieser sichtbar.
+
+const PRINT_PX = 2000;               // Bildbreite je Seite: reicht für etwa 250 dpi auf A4
+const PRINT_MM = { w: 198, h: 284 }; // Fläche je Blatt: A4 mit 6 mm Rand (siehe @page in app.css)
+let printJob = null;                 // bleibt bis zum nächsten Druck oder bis das Stück geschlossen wird
+                                     // (Android baut die Vorschau erst nach window.print() auf)
+
+function clearPrint() {
+  if (!printJob) return;
+  printJob.root.remove();
+  printJob.urls.forEach((u) => URL.revokeObjectURL(u));
+  document.documentElement.classList.remove('printing');
+  printJob = null;
+}
+
+function printPageEl(view, p, url) {
+  const an = view.piece.analysis.pages[p];
+  const ratio = an.w / an.h;
+  let w = PRINT_MM.w, h = w / ratio;
+  if (h > PRINT_MM.h) { h = PRINT_MM.h; w = h * ratio; }
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('class', 'overlay');
+  svg.setAttribute('viewBox', `0 0 ${an.w} ${an.h}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  drawOverlay(view, p, svg, { print: true });
+  const sheet = el('div', { class: 'print-sheet', style: { width: w.toFixed(1) + 'mm', height: h.toFixed(1) + 'mm' } },
+    el('img', { class: 'print-img', alt: `Seite ${p + 1}`, src: url }), svg);
+  return el('div', { class: 'print-page' }, sheet);
+}
+
+async function printPiece() {
+  const view = V;
+  if (!view || !view.pdf || !view.systems) return;
+  if (view.editing) setEditing(false);
+  clearPrint();
+  const pages = view.piece.analysis.pages;
+  const job = { root: el('div', { class: 'print-root' }), urls: [] };
+  const pm = progressModal('Druck wird vorbereitet');
+  try {
+    for (let p = 0; p < pages.length; p++) {
+      pm.update(`Seite ${p + 1} von ${pages.length} …`, p / pages.length);
+      const url = await enqueue(async () => {
+        const c = await renderPage(view.pdf, p + 1, PRINT_PX);
+        try { return URL.createObjectURL(await canvasToBlob(c, 'image/jpeg', 0.92)); } finally { releaseCanvas(c); }
+      });
+      job.urls.push(url);
+      if (view.closed) throw new Error('Stück wurde geschlossen');
+      job.root.append(printPageEl(view, p, url));
+    }
+    pm.update('Druckvorschau wird geöffnet …', 1);
+    await Promise.all([...job.root.querySelectorAll('img')].map((im) => im.decode().catch(() => {})));
+  } catch (err) {
+    job.urls.forEach((u) => URL.revokeObjectURL(u));
+    pm.close();
+    if (!view.closed) { console.error(err); toast('Der Druck konnte nicht vorbereitet werden.', 5000); }
+    return;
+  }
+  pm.close();
+  if (view.closed || V !== view) { job.urls.forEach((u) => URL.revokeObjectURL(u)); return; }
+  printJob = job;
+  document.body.append(job.root);
+  document.documentElement.classList.add('printing');
+  document.title = `${view.piece.title} – ${curVoiceName()}`; // Vorschlag für den Dateinamen beim Speichern als PDF
+  window.addEventListener('afterprint', () => { if (V === view) document.title = view.piece.title + ' – Chornoten'; }, { once: true });
+  window.print();
+}
+
 /* ============================== Hilfe ============================== */
 
 function showHelp() {
@@ -1334,7 +1638,7 @@ function showHelp() {
     el('div', { html: `
       <h2>So funktioniert Chornoten</h2>
       <ol>
-        <li><b>Noten hinzufügen:</b> In der Übersicht auf <b>Noten hinzufügen</b> tippen und PDF-Dateien auswählen (z. B. aus OneDrive). Oder in WhatsApp, OneDrive &amp; Co. ein PDF über <b>Teilen → Chornoten</b> schicken (Android). Die App sucht dabei auf jeder Seite die Notenzeilen.</li>
+        <li><b>Noten hinzufügen:</b> In der Übersicht auf <b>Noten hinzufügen</b> tippen und PDF-Dateien auswählen (z. B. aus OneDrive). Oder in WhatsApp, OneDrive &amp; Co. ein PDF über <b>Teilen → Chornoten</b> schicken (Android; in WhatsApp das PDF lange antippen → <b>⋮</b> → <b>Teilen</b>). Die App sucht dabei auf jeder Seite die Notenzeilen.</li>
         <li><b>Stimme wählen:</b> Oben <b>S / A / T / B</b> antippen. Die Wahl gilt für alle Stücke.</li>
         <li><b>Ganze Seite:</b> Deine Notenzeile ist gelb markiert, die anderen Stimmen sind etwas blasser.</li>
         <li><b>Nur meine Stimme:</b> Zeigt nur deine Zeilen untereinander. Mit <b>−</b> und <b>+</b> (unten links) vergrößern – lange Zeilen werden dann an Taktstrichen geteilt.</li>
@@ -1342,6 +1646,12 @@ function showHelp() {
       <h3>Geteilte Stimme (z. B. Bass 1 / Bass 2)</h3>
       <p>Neben S / A / T / B auf <b>1</b> oder <b>2</b> tippen. Wo sich deine Stimme in einer Notenzeile teilt, werden deine Notenköpfe farbig umkreist: <b>1</b> = obere Noten (Hals nach oben bzw. oberer Ton im Akkord), <b>2</b> = untere Noten. Stellen, an denen beide dasselbe singen, werden mit umkreist. Nochmal auf die Zahl tippen = wieder ganze Stimme.</p>
       <p>Das klappt am besten bei sauberen Scans. Bei unscharfen Fotos wird eventuell nichts umkreist – dann hilft die Markierung am Rand (z. B. „B1“).</p>
+      <h3>Drucken</h3>
+      <p>Im Stück oben auf <b>⋯</b> → <b>Drucken</b>. Gedruckt werden alle Seiten, deine Stimme ist gelb markiert wie mit einem Textmarker. Im Druckdialog kannst du statt eines Druckers auch <b>„Als PDF speichern“</b> wählen.</p>
+      <h3>Aufnahmen, z. B. von der Chorleitung</h3>
+      <p><b>Android:</b> Die Sprachnachricht in WhatsApp lange antippen → oben <b>⋮</b> → <b>Teilen</b> → <b>Chornoten</b>, dann das Stück antippen.<br>
+         <b>Alle Geräte:</b> Im Stück oben auf <b>⋯</b> → <b>Aufnahme hinzufügen</b> und die Audiodatei auswählen.<br>
+         Hat ein Stück eine Aufnahme, steht unten rechts <b>Anhören</b>. Die Aufnahme läuft weiter, während du blätterst.</p>
       <h3>Falsche Zeile markiert?</h3>
       <p>Oben auf <b>⋯</b> → <b>Stimme zuordnen</b> und die richtige Notenzeile antippen. Das gilt automatisch für alle Systeme mit gleich vielen Notenzeilen. Für Ausnahmen vorher <b>„Nur dieses eine System ändern“</b> ankreuzen.</p>
       <p>Sind Systeme falsch zusammengefasst, stelle bei <b>„Zeilen pro System“</b> die richtige Anzahl ein (z. B. 4 bei Sopran, Alt, Tenor, Bass untereinander).</p>

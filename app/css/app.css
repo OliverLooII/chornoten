@@ -199,10 +199,39 @@ button { cursor: pointer; }
 .zbtn svg { width: 22px; height: 22px; }
 .zoom-label { min-width: 54px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .editing .navbar { display: none; }
+/* "Anhören" (nur bei Stücken mit Aufnahme) */
+.listen-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px 0 12px; border: 0; border-radius: 23px;
+  background: #fff; color: var(--bar); font-weight: 700; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .15);
+}
+.listen-btn .ico { display: inline-grid; }
+.listen-btn .ico svg { width: 22px; height: 22px; }
+.listen-btn[aria-pressed="true"] { background: var(--bar); color: #fff; }
 @media (max-width: 560px) {
   .nav-btn { width: 56px; }
   .page-label { min-width: 96px; font-size: 14px; }
   .zoom-label { display: none; }
+  .listen-btn { padding: 0 12px; }
+  .listen-btn .lbl { display: none; }
+}
+
+/* Abspiel-Leiste für Aufnahmen (zwischen Noten und Blätter-Leiste) */
+.audio-bar {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  padding: 6px calc(8px + var(--safe-right)) 6px calc(14px + var(--safe-left));
+  background: #fff; border-top: 1px solid var(--line);
+}
+.rec-ico { display: inline-grid; color: var(--primary); }
+.rec-ico svg { width: 22px; height: 22px; }
+.rec-pick { flex: 0 1 260px; min-width: 0; display: flex; }
+.rec-name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-select { max-width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: #fff; min-height: 40px; }
+.rec-audio { flex: 1 1 280px; min-width: 220px; height: 44px; }
+.editing .audio-bar { display: none; }
+@media (max-width: 720px) {
+  /* schmale Bildschirme: oben Name, ⋯ und ✕, darunter der Player über die ganze Breite */
+  .rec-pick { flex: 1 1 0; }
+  .rec-audio { order: 1; flex: 1 1 100%; min-width: 0; }
 }
 
 /* Leiste "Stimme zuordnen" */
@@ -248,6 +277,16 @@ button { cursor: pointer; }
 .modal ol { padding-left: 22px; }
 .modal-x { position: absolute; right: 8px; top: 8px; }
 .help { width: min(640px, 100%); }
+.modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.modal .search { margin-top: 6px; }
+/* Stück auswählen (für eine geteilte Aufnahme) */
+.pick-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
+.pick-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 7px 12px; border: 0; border-radius: 12px;
+  background: #f6f4ee; text-align: left; font-size: 17px; font-weight: 650;
+}
+.pick-item:hover, .pick-item:active { background: #ebe6da; }
+.pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-text { color: var(--muted); margin: 6px 0 14px; min-height: 2.9em; }
 .progress-bar { height: 10px; border-radius: 6px; background: #e8ecf3; overflow: hidden; }
 .progress-fill { height: 100%; width: 0; background: var(--primary); transition: width .25s; }
@@ -270,3 +309,21 @@ body:has(.edit-bar) .toast { bottom: calc(190px + var(--safe-bottom)); }
 }
 .update-text { font-weight: 650; }
 @media (max-width: 560px) { .update-banner { flex-wrap: wrap; justify-content: flex-end; } }
+
+/* ---------- Drucken ---------- */
+/* Der Druckbereich (eine Seite je Blatt, Stimme markiert) entsteht erst bei "⋯ → Drucken"; nur er wird gedruckt. */
+.print-root { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 6mm; }
+  html.printing, html.printing body { height: auto; overflow: visible; background: #fff; }
+  html.printing body > :not(.print-root) { display: none !important; }
+  html.printing .print-root { display: block; }
+  .print-page {
+    width: 198mm; height: 284mm; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; break-inside: avoid; break-after: page; page-break-after: always;
+  }
+  .print-page:last-child { break-after: auto; page-break-after: auto; }
+  .print-sheet { position: relative; flex: none; }
+  .print-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .print-root, .print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

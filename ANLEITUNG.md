@@ -8,8 +8,10 @@
 - **Ganze Seite:** Deine Notenzeile ist gelb markiert, die anderen Stimmen sind etwas blasser. Dein Liedtext bleibt kräftig.
 - **Nur meine Stimme:** Nur deine Zeilen, so viele wie auf den Bildschirm passen, dann wird weitergeblättert. Mit **−** und **+** (unten links) vergrößerst du. Lange Zeilen werden dann an den Taktstrichen geteilt.
 - **Geteilte Stimme (z. B. Bass 1 / Bass 2):** Neben S A T B auf **1** oder **2** tippen. Wo sich deine Stimme in einer Notenzeile teilt, werden deine Notenköpfe farbig umkreist (siehe unten).
+- **Drucken:** alle Seiten, deine Stimme gelb markiert. Auf Papier oder als PDF.
+- **Aufnahmen:** Sprachnachrichten der Chorleiterin, z. B. aus WhatsApp, beim passenden Stück speichern und beim Blättern anhören.
 - Die App funktioniert ohne Internet, auch in der Probe.
-- Die Noten bleiben nur auf deinem Gerät. Es wird nichts hochgeladen.
+- Noten und Aufnahmen bleiben nur auf deinem Gerät. Es wird nichts hochgeladen.
 
 Getestet mit deinen 5 PDFs. Der Bass wird überall richtig gefunden:
 
@@ -42,15 +44,28 @@ In der App stecken keine Noten. Auf GitHub liegt nur der Programmcode, deine PDF
 - **iPad:** Die Adresse in **Safari** öffnen, auf **Teilen** tippen (Quadrat mit Pfeil) und **„Zum Home-Bildschirm“** wählen.
 - **Android-Tablet:** Die Adresse in **Chrome** öffnen, auf **⋮** tippen und **„App installieren“** wählen.
 
-Danach startet „Chornoten“ wie eine normale App vom Startbildschirm, auch ohne Internet.
+Danach startet „Chornoten“ wie eine normale App, auch ohne Internet.
+
+**Symbol nicht auf dem Startbildschirm (Android)?** In der Mitte des Startbildschirms nach oben wischen, dann erscheinen alle Apps. Das Chornoten-Symbol gedrückt halten und, ohne loszulassen, auf den Startbildschirm ziehen.
 
 ## Noten aufs Tablet holen
 
 **Am schnellsten über „Teilen“ (Android):**
 
-- In WhatsApp, OneDrive, Gmail oder der Dateien-App das PDF öffnen oder lange antippen.
-- Auf **„Teilen“** tippen und dann **Chornoten** wählen. Die App öffnet sich und übernimmt das Stück automatisch.
+- **WhatsApp:** Das PDF im Chat lange antippen, bis es markiert ist. Oben rechts auf **⋮** tippen und **„Teilen“** wählen. Nicht den Pfeil „Weiterleiten“ nehmen, der schickt nur an andere WhatsApp-Chats.
+- **OneDrive, Gmail, Dateien-App:** Das PDF lange antippen oder öffnen und auf **„Teilen“** tippen.
+- In der Liste **Chornoten** wählen. Wenn es nicht gleich zu sehen ist, die Liste nach oben schieben. Die App öffnet sich und übernimmt das Stück automatisch.
 - Mehrere PDFs auf einmal teilen geht auch.
+
+**Chornoten fehlt in der Teilen-Liste?** Das passiert, wenn die App installiert wurde, bevor es das Teilen gab: bei PDFs vor Version 1.4, bei Sprachnachrichten vor Version 1.6. Android trägt das zwar von selbst nach, aber nur, wenn das Tablet lädt, im WLAN ist und die App geschlossen ist. So geht es sofort:
+
+1. **Chrome** öffnen, oben `chrome://webapks` eintippen und bestätigen. Die Seite ist auf Englisch.
+2. Bei Chornoten auf **„Update Chornoten“** tippen und den Hinweis mit **OK** bestätigen.
+3. **Chornoten** öffnen und warten, bis deine Stücke zu sehen sind. Dafür braucht das Tablet Internet.
+4. Chornoten **schließen**: vom unteren Rand nach oben wischen, halten und die App nach oben wegwischen.
+5. Ein paar Minuten warten. Danach steht Chornoten in der Teilen-Liste.
+
+Klappt das nicht: Chornoten deinstallieren und in Chrome über **⋮ → „App installieren“** neu installieren.
 
 **Oder in der App selbst:**
 
@@ -87,6 +102,47 @@ Manchmal stehen zwei Stimmen in einer Notenzeile, z. B. in „Danny Boy“ (SATB
 4. Falls Systeme falsch zusammengefasst sind, bei **„Zeilen pro System“** die richtige Anzahl einstellen.
 5. Mit **„Automatik“** kommt die automatische Erkennung zurück.
 
+## Drucken mit markierter Stimme
+
+1. Das Stück öffnen und oben deine Stimme wählen, z. B. **B**.
+2. Oben rechts auf **⋯** tippen und **„Drucken …“** wählen.
+3. Die App bereitet alle Seiten vor. Das dauert ein paar Sekunden, dann öffnet sich der Druckdialog.
+4. Drucker wählen und drucken. Oder statt eines Druckers **„Als PDF speichern“** wählen, dann kannst du die Datei z. B. per WhatsApp weiterschicken.
+
+So sieht der Ausdruck aus:
+
+- Jede Notenseite kommt auf ein A4-Blatt.
+- Deine Notenzeile ist gelb wie mit einem Textmarker. Noten und Text bleiben gut lesbar.
+- Die anderen Stimmen werden nicht blasser gedruckt.
+- Am Rand steht deine Stimme, z. B. „B“.
+- **Schwarzweiß-Drucker:** Dort wird das Gelb nur ganz hellgrau und ist kaum zu sehen. Besser in Farbe drucken.
+
+Am PC ausprobiert. Wie der Druckdialog auf dem Tablet aussieht, hängt vom Drucker ab. Das ist noch nicht getestet.
+
+## Aufnahmen der Chorleiterin
+
+Wenn die Chorleiterin eine Stimme einsingt und per WhatsApp schickt, kannst du die Aufnahme beim passenden Stück speichern.
+
+**Auf dem Android-Tablet über „Teilen“:**
+
+1. In WhatsApp die Sprachnachricht lange antippen, bis sie markiert ist.
+2. Oben rechts auf **⋮** tippen und **„Teilen“** wählen. Nicht den Pfeil „Weiterleiten“ nehmen.
+3. In der Liste **Chornoten** wählen.
+4. Chornoten fragt, zu welchem Stück die Aufnahme gehört. Das Stück antippen, fertig.
+
+**Wichtig, einmal nach dem Update auf Version 1.6:** Damit Chornoten auch bei Sprachnachrichten in der Teilen-Liste steht, muss Android die App einmal neu bauen. Das geht genauso wie oben bei **„Chornoten fehlt in der Teilen-Liste?“**: `chrome://webapks` → **„Update Chornoten“** → Chornoten öffnen → schließen → ein paar Minuten warten.
+
+**Am PC (und auf jedem anderen Gerät):** Im Stück oben rechts auf **⋯** tippen, **„Aufnahme hinzufügen …“** wählen und die Audiodatei auswählen.
+
+**Anhören:**
+
+- Hat ein Stück eine Aufnahme, steht unten rechts **„Anhören“**. Antippen, dann erscheint über den Blätter-Knöpfen ein kleiner Player.
+- Die Aufnahme läuft weiter, während du blätterst.
+- Mehrere Aufnahmen pro Stück gehen auch, z. B. eine für den Bass und eine für alle. Im Player wählst du aus, welche du hören willst.
+- Über **⋯** im Player kannst du eine Aufnahme umbenennen oder löschen. Mit **✕** schließt du den Player.
+
+**iPad und iPhone:** Dort kann Chornoten nicht in der Teilen-Liste stehen, das erlaubt Apple bei solchen Apps nicht. Der Weg über **⋯ → „Aufnahme hinzufügen …“** sollte gehen, ist aber noch nicht getestet. Ob das iPad WhatsApp-Sprachnachrichten abspielen kann, ist auch noch offen.
+
 ## Gut zu wissen
 
 - **Blättern auf dem Tablet:** nach links wischen = weiter, nach rechts wischen = zurück.
@@ -94,7 +150,7 @@ Manchmal stehen zwei Stimmen in einer Notenzeile, z. B. in „Danny Boy“ (SATB
 - **Weitere Wege:** Die Knöpfe ◀ ▶ unten, und ein Bluetooth-Blätterpedal funktioniert genauso.
 - **Zuletzt gelesene Seite:** Beim nächsten Öffnen geht es an der Seite weiter, an der du aufgehört hast.
 - **Stimme wechseln:** oben S / A / T / B antippen. Das gilt für alle Stücke.
-- **Sicherung:** Die importierten Noten liegen nur in der App. Wird die App gelöscht, sind sie dort weg. Behalte deshalb die Original-PDFs in OneDrive.
+- **Sicherung:** Die importierten Noten und Aufnahmen liegen nur in der App. Wird die App gelöscht, sind sie dort weg. Behalte deshalb die Original-PDFs in OneDrive. Die Sprachnachrichten bleiben ja in WhatsApp.
 - **PC und Tablet sind getrennt:** Was du am PC hinzufügst, ist nicht automatisch auf dem Tablet.
 - **Tipp zum Tablet-Kauf:** Für Noten gilt: je größer der Bildschirm, desto besser, ideal sind 12 bis 13 Zoll. iPad und Android funktionieren beide.
 
@@ -103,7 +159,8 @@ Manchmal stehen zwei Stimmen in einer Notenzeile, z. B. in „Danny Boy“ (SATB
 - `app/`: die komplette App (HTML/JavaScript). PDFs werden mit PDF.js von Mozilla angezeigt (`app/vendor/pdfjs`, Apache-Lizenz).
 - **GitHub:** Der ganze Ordner `Chornoten-App` ist ein Git-Repository und liegt auf GitHub unter https://github.com/OliverLooII/chornoten. Deine Noten-PDFs sind nicht dabei. Nach jedem Push veröffentlicht GitHub den Ordner `app` automatisch unter der Adresse oben.
 - **Neue Version veröffentlichen:**
-  1. In `app/sw.js` die Zeile `VERSION` erhöhen (z. B. `'v7'`).
+  1. In `app/sw.js` die Zeile `VERSION` erhöhen (z. B. `'v8'`).
   2. Änderungen committen und pushen.
   3. Installierte Apps zeigen dann „Neue Version – jetzt aktualisieren“. Gern übernehme ich das für dich.
+  4. Ausnahme `manifest.webmanifest` (Name, Symbol, Teilen-Menü): Das übernimmt Android erst, wenn Chrome die installierte App neu baut. Das kann Tage dauern. Sofort geht es über `chrome://webapks` → „Update Chornoten“, siehe oben.
 - `werkzeuge/server.js`: kleiner Webserver für den PC. `werkzeuge/make-icons.js` erzeugt die App-Symbole neu.

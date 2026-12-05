@@ -21,7 +21,10 @@
     "params": {
       "title": "title",
       "text": "text",
-      "files": [{ "name": "pdf", "accept": ["application/pdf", ".pdf"] }]
+      "files": [
+        { "name": "pdf", "accept": ["application/pdf", ".pdf"] },
+        { "name": "audio", "accept": ["audio/*", "application/ogg", ".opus", ".ogg", ".oga", ".m4a", ".mp3", ".aac", ".wav", ".amr"] }
+      ]
     }
   }
 }

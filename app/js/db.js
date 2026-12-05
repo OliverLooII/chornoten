@@ -1,4 +1,6 @@
-// Speicher auf dem Gerät (IndexedDB): Stücke (Infos + Erkennung) und die PDF-Dateien selbst.
+// Speicher auf dem Gerät (IndexedDB): Stücke (Infos + Erkennung), die PDF-Dateien selbst
+// und Aufnahmen (z. B. Sprachnachrichten der Chorleitung). Aufnahmen liegen im selben Speicher
+// wie die PDFs, unter "audio:<id>" – so braucht die Datenbank kein Update.
 
 const DB_NAME = 'chornoten';
 const DB_VERSION = 1;
@@ -13,7 +15,11 @@ function openDB() {
         if (!db.objectStoreNames.contains('pieces')) db.createObjectStore('pieces', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => { db.close(); dbPromise = null; }; // spätere Versionen nicht blockieren
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
       req.onblocked = () => reject(new Error('Die Datenbank ist gerade blockiert.'));
     });
@@ -34,13 +40,30 @@ async function run(stores, mode, fn) {
   });
 }
 
+const audioKey = (id) => 'audio:' + id;
+
 export const getAllPieces = () => run(['pieces'], 'readonly', (tx) => tx.objectStore('pieces').getAll());
 export const getPiece = (id) => run(['pieces'], 'readonly', (tx) => tx.objectStore('pieces').get(id));
 export const putPiece = (piece) => run(['pieces'], 'readwrite', (tx) => tx.objectStore('pieces').put(piece));
 export const getFile = (id) => run(['files'], 'readonly', (tx) => tx.objectStore('files').get(id));
 export const putFile = (id, data) => run(['files'], 'readwrite', (tx) => tx.objectStore('files').put({ id, data }));
-export const deletePiece = (id) =>
+
+// Aufnahme speichern und das Stück (mit der ergänzten Liste piece.recordings) in einem Schritt sichern
+export const putRecording = (piece, id, data, type) =>
+  run(['pieces', 'files'], 'readwrite', (tx) => {
+    tx.objectStore('files').put({ id: audioKey(id), data, type });
+    tx.objectStore('pieces').put(piece);
+  });
+export const getRecording = (id) => run(['files'], 'readonly', (tx) => tx.objectStore('files').get(audioKey(id)));
+export const deleteRecording = (piece, id) =>
+  run(['pieces', 'files'], 'readwrite', (tx) => {
+    tx.objectStore('files').delete(audioKey(id));
+    tx.objectStore('pieces').put(piece);
+  });
+
+export const deletePiece = (id, recordingIds = []) =>
   run(['pieces', 'files'], 'readwrite', (tx) => {
     tx.objectStore('pieces').delete(id);
     tx.objectStore('files').delete(id);
+    for (const r of recordingIds) tx.objectStore('files').delete(audioKey(r));
   });
